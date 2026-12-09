@@ -3,181 +3,55 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8">
-  <title>My Profile</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>My Profile - SKIT DDR Portal</title>
   <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.10.5/font/bootstrap-icons.css" rel="stylesheet">
-  <style>
-    body {
-      margin: 0;
-      font-family: 'Segoe UI', sans-serif;
-      background-color: #f7f9fc;
-    }
-
-    .top-bar {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      padding: 10px 30px;
-      background-color: #fff;
-      border-bottom: 1px solid #ddd;
-      height: 70px;
-      box-shadow: 0 1px 3px rgba(0, 0, 0, 0.05);
-    }
- .left-side {
-      display: flex;
-      align-items: center;
-      gap: 20px;
-    }
-
-    .logo-placeholder {
-      width: 48px;
-      height: 48px;
-      border-radius: 50%;
-      background-color: #eee;
-    }
-
-    .logo-placeholder img {
-      width: 100%;
-      height: 100%;
-      object-fit: cover;
-    }
-
-    .search-box input {
-      padding: 10px 16px;
-      border-radius: 20px;
-      border: 1px solid #ccc;
-      outline: none;
-      width: 320px;
-      font-size: 14px;
-    }
-   .right-side {
-      display: flex;
-      align-items: center;
-      gap: 18px;
-      margin-right: 40px;
-    }
-
-    .right-side i {
-      font-size: 22px;
-      color: #333;
-      cursor: pointer;
-    }
-
-    .breadcrumbs {
-      padding: 20px 30px 0;
-      font-size: 14px;
-      color: #666;
-    }
-
-    .breadcrumbs a {
-      text-decoration: none;
-      color: #003973;
-      margin-right: 5px;
-    }
- .breadcrumbs a:hover {
-      text-decoration: underline;
-    }
-
-    .profile-card {
-      max-width: 700px;
-      margin: 30px auto;
-      border-radius: 12px;
-      overflow: hidden;
-      box-shadow: 0 2px 8px rgba(0, 0, 0, 0.08);
-      background-color: #fff;
-    }
-
-    .profile-header {
-      background-color: #003973;
-      color: white;
-      display: flex;
-      align-items: center;
-      padding: 20px;
-    }
-
- .profile-header img {
-      width: 80px;
-      height: 80px;
-      border-radius: 50%;
-      object-fit: cover;
-      margin-right: 20px;
-      border: 2px solid #fff;
-    }
-
-    .profile-header .info {
-      display: flex;
-      flex-direction: column;
-    }
-
-    .profile-header .info h2 {
-      margin: 0;
-      font-size: 20px;
-    }
-
-    .profile-body {
-      padding: 20px 30px;
-      background-color: white;
-    }
-
-    .profile-body .field {
-      margin-bottom: 15px;
-    }
- .profile-body .field label {
-      display: block;
-      font-weight: bold;
-      color: #003973;
-      margin-bottom: 4px;
-    }
-
-    .profile-body .field p {
-      margin: 0;
-      font-size: 15px;
-      color: #333;
-    }
-  </style>
+  <link rel="stylesheet" href="{% static 'CSS/page_layout.css' %}">
+  <link rel="stylesheet" href="{% static 'CSS/file_viewer.css' %}">
+  <link rel="stylesheet" href="{% static 'CSS/features.css' %}">
 </head>
 <body>
-
-  <div class="top-bar">
-    <div class="left-side">
-      <div class="logo-placeholder">
-        <img src="{% static 'images/skit_logo.jpg' %}" alt="SKIT Logo">
-      </div>
-      <div class="search-box">
-        
-      </div>
-    </div>
-    <div class="right-side">
-        <i class="bi bi-house-door" onclick="location.href='{% url 'role_redirect' %}'"></i>
-    </div>
-  </div>
-
+  {% include "partials/_top_bar.html" %}
   <div class="breadcrumbs">
-      <a href="{% url 'role_redirect' %}">Dashboard</a> >
-    <span>{{ role }}</span>
+    <a href="{% url 'role_redirect' %}">Dashboard</a> > <span>My Profile</span>
   </div>
 
   <div class="profile-card">
+    {% include "partials/_messages.html" %}
     <div class="profile-header">
-      <img src="https://via.placeholder.com/80" alt="Profile Photo">
+      {% if profile.has_photo %}
+        <img class="avatar-lg" src="{% url 'profile_photo' profile_user.id %}?v={{ my_photo_version }}" alt="Profile photo">
+      {% else %}
+        <div class="avatar-lg avatar-initials">{{ initials }}</div>
+      {% endif %}
       <div class="info">
-        <h2>{{ name }}</h2>
+        <h2>{{ display_name }}</h2>
+        <p>{% if profile.designation %}{{ profile.designation }}{% endif %}{% if profile.designation and profile.department %} · {% endif %}{{ profile.department }}</p>
+        <span class="role-chip">{{ role }}</span>
       </div>
+      <a class="fv-btn secondary edit-btn" href="{% url 'profile_edit' %}"><i class="bi bi-pencil-square"></i> Edit Profile</a>
     </div>
-   <div class="profile-body">
-      <div class="field">
-        <label>Email:</label>
-        <p>{{ email }}</p>
+
+    <div class="profile-body">
+      <div class="profile-grid">
+        <div class="field"><label><i class="bi bi-envelope"></i> Email</label><p>{{ profile_user.email|default:"—" }}</p></div>
+        <div class="field"><label><i class="bi bi-telephone"></i> Mobile number</label><p>{{ profile.phone|default:"—" }}</p></div>
+        <div class="field"><label><i class="bi bi-person-badge"></i> Employee ID</label><p>{{ profile.employee_id|default:"—" }}</p></div>
+        <div class="field"><label><i class="bi bi-building"></i> Department</label><p>{{ profile.department|default:"—" }}</p></div>
+        <div class="field"><label><i class="bi bi-briefcase"></i> Designation</label><p>{{ profile.designation|default:"—" }}</p></div>
+        <div class="field"><label><i class="bi bi-mortarboard"></i> Qualification</label><p>{{ profile.qualification|default:"—" }}</p></div>
+        <div class="field"><label><i class="bi bi-stars"></i> Specialisation</label><p>{{ profile.specialization|default:"—" }}</p></div>
+        <div class="field"><label><i class="bi bi-calendar-check"></i> Date of joining</label><p>{{ profile.date_of_joining|date:"d M Y"|default:"—" }}</p></div>
+        <div class="field"><label><i class="bi bi-geo-alt"></i> Office / cabin</label><p>{{ profile.office_address|default:"—" }}</p></div>
+        <div class="field"><label><i class="bi bi-person-gear"></i> Username</label><p>{{ profile_user.username }}</p></div>
+        <div class="field full"><label><i class="bi bi-shield-check"></i> Assigned roles</label>
+          <p>{{ all_roles }}{% if has_multiple_roles %} &nbsp;<a href="{% url 'select_role' %}">Switch Role</a>{% endif %}</p></div>
+        <div class="field full"><label><i class="bi bi-chat-quote"></i> About me</label><p>{{ profile.bio|default:"—"|linebreaksbr }}</p></div>
       </div>
-      <div class="field">
-        <label>Mobile No.:</label>
-        <p>‪ {{ phone }}‬</p>
-      </div>
-      <div class="field">
-        <label>User Role:</label>
-        <p>{{ role }}</p>
-      </div>
+      {% if not profile.phone and not profile.department and not profile.designation %}
+        <div class="flash info" style="margin-top:10px">Your profile is mostly empty. <a href="{% url 'profile_edit' %}">Add your details</a> so colleagues can find you.</div>
+      {% endif %}
     </div>
   </div>
-
 </body>
 </html>

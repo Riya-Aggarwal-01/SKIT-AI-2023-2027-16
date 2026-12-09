@@ -1,0 +1,84 @@
+{% load static %}
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Edit Profile - SKIT DDR Portal</title>
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.10.5/font/bootstrap-icons.css" rel="stylesheet">
+  <link rel="stylesheet" href="{% static 'CSS/page_layout.css' %}">
+  <link rel="stylesheet" href="{% static 'CSS/file_viewer.css' %}">
+  <link rel="stylesheet" href="{% static 'CSS/features.css' %}">
+</head>
+<body>
+  {% include "partials/_top_bar.html" %}
+  <div class="breadcrumbs">
+    <a href="{% url 'role_redirect' %}">Dashboard</a> >
+    <a href="{% url 'profile' %}">My Profile</a> > <span>Edit</span>
+  </div>
+
+  <div class="profile-card">
+    <form method="post" enctype="multipart/form-data" class="profile-body" novalidate>
+      {% csrf_token %}
+      <div class="page-head"><div><h2><i class="bi bi-pencil-square"></i> Edit Profile</h2>
+        <p>These details are shown on your profile page.</p></div></div>
+
+      {% if form.non_field_errors %}<div class="flash error">{{ form.non_field_errors|join:" " }}</div>{% endif %}
+
+      <div class="photo-edit">
+        {% if profile.has_photo %}
+          <img id="photoPreview" class="avatar-lg" src="{% url 'profile_photo' request.user.id %}?v={{ my_photo_version }}" alt="Profile photo">
+        {% else %}
+          <div id="photoInitials" class="avatar-lg avatar-initials">{{ initials }}</div>
+          <img id="photoPreview" class="avatar-lg" alt="New profile photo" style="display:none">
+        {% endif %}
+        <div>
+          <label class="fv-btn secondary" for="id_photo_upload" style="cursor:pointer"><i class="bi bi-camera"></i> Choose photo</label>
+          <input type="file" name="photo_upload" id="id_photo_upload" accept="image/*" hidden>
+          {% if profile.has_photo %}
+            <label class="remove-photo"><input type="checkbox" name="remove_photo" id="id_remove_photo"> Remove current photo</label>
+          {% endif %}
+          <p class="muted" style="margin:6px 0 0">JPG or PNG. It will be cropped to a square.</p>
+          {% for e in form.photo_upload.errors %}<div class="field-error">{{ e }}</div>{% endfor %}
+        </div>
+      </div>
+
+      <div class="form-grid">
+        {% for field in form %}
+          {% if field.name != "photo_upload" and field.name != "remove_photo" %}
+          <div class="{% if field.name == 'bio' or field.name == 'office_address' %}full{% endif %}">
+            <label for="{{ field.id_for_label }}">{{ field.label }}{% if field.field.required %} *{% endif %}</label>
+            {{ field }}
+            {% for e in field.errors %}<div class="field-error">{{ e }}</div>{% endfor %}
+          </div>
+          {% endif %}
+        {% endfor %}
+        <div>
+          <label>Email</label>
+          <input type="email" value="{{ request.user.email }}" disabled title="Your login email can't be changed here">
+        </div>
+      </div>
+
+      <div class="form-actions">
+        <button type="submit" class="fv-btn success"><i class="bi bi-check-lg"></i> Save Profile</button>
+        <a class="fv-btn secondary" href="{% url 'profile' %}">Cancel</a>
+      </div>
+    </form>
+  </div>
+
+  <script>
+    // live preview of the chosen photo
+    document.getElementById("id_photo_upload").addEventListener("change", function () {
+      const file = this.files[0];
+      if (!file) return;
+      const img = document.getElementById("photoPreview");
+      img.src = URL.createObjectURL(file);
+      img.style.display = "";
+      const initials = document.getElementById("photoInitials");
+      if (initials) initials.style.display = "none";
+      const remove = document.getElementById("id_remove_photo");
+      if (remove) remove.checked = false;
+    });
+  </script>
+</body>
+</html>

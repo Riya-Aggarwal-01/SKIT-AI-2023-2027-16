@@ -1,0 +1,135 @@
+{% load static %}
+{# Shared file viewer. Context: file, kind, editable, grid_data, text_content, message #}
+<link rel="stylesheet" href="{% static 'CSS/file_viewer.css' %}">
+
+<div class="fv-toolbar">
+  <div class="fv-title">
+    <h2>{{ file.file_name }}</h2>
+    {% if kind %}<span class="fv-badge">{{ kind }}</span>{% endif %}
+  </div>
+  <div class="fv-actions">
+    {% if kind == "pdf" %}
+      <span class="pdf-zoom">
+        <button type="button" class="fv-btn secondary" id="pdfZoomOut" title="Zoom out"><i class="bi bi-zoom-out"></i></button>
+        <span id="pdfZoomLabel">100%</span>
+        <button type="button" class="fv-btn secondary" id="pdfZoomIn" title="Zoom in"><i class="bi bi-zoom-in"></i></button>
+      </span>
+    {% endif %}
+    {% if editable %}
+      <a class="fv-btn" href="{% url 'history_edit_file' file.id %}"><i class="bi bi-pencil-square"></i> Edit</a>
+    {% endif %}
+    <a class="fv-btn secondary" href="{% url 'history_download_file' file.id %}"><i class="bi bi-download"></i> Download</a>
+    <a class="fv-btn secondary" href="{% url 'file_versions' file.id %}"><i class="bi bi-clock-history"></i> Versions</a>
+  </div>
+</div>
+
+{% if message %}
+  <div class="fv-message">{{ message }}</div>
+
+{% elif kind == "pdf" %}
+  <div class="pdf-stage" id="pdfStage"><div class="fv-message">Loading PDF…</div></div>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/2.12.313/pdf.min.js"></script>
+  <script>
+    (function () {
+      pdfjsLib.GlobalWorkerOptions.workerSrc = "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/2.12.313/pdf.worker.min.js";
+      const stage = document.getElementById("pdfStage");
+      const label = document.getElementById("pdfZoomLabel");
+      let pdfDoc = null, zoom = 1, renderToken = 0;
+
+      function fitScale(page) {
+        const width = stage.clientWidth - 40;
+        const natural = page.getViewport({ scale: 1 }).width;
+        return Math.min(width / natural, 1.6);
+      }
+
+      async function renderAll() {
+        const token = ++renderToken;
+        stage.innerHTML = "";
+        const first = await pdfDoc.getPage(1);
+        const base = fitScale(first);
+        label.textContent = Math.round(zoom * 100) + "%";
+        for (let n = 1; n <= pdfDoc.numPages; n++) {
+          if (token !== renderToken) return;
+          const page = n === 1 ? first : await pdfDoc.getPage(n);
+          const viewport = page.getViewport({ scale: base * zoom });
+          const dpr = window.devicePixelRatio || 1;
+          const wrap = document.createElement("div");
+          wrap.className = "pdf-page";
+          wrap.style.width = viewport.width + "px";
+          wrap.style.height = viewport.height + "px";
+          const canvas = document.createElement("canvas");
+          canvas.width = Math.floor(viewport.width * dpr);
+          canvas.height = Math.floor(viewport.height * dpr);
+          canvas.style.width = viewport.width + "px";
+          canvas.style.height = viewport.height + "px";
+          wrap.appendChild(canvas);
+          stage.appendChild(wrap);
+          const lbl = document.createElement("div");
+          lbl.className = "pdf-page-label";
+          lbl.textContent = "Page " + n + " of " + pdfDoc.numPages;
+          stage.appendChild(lbl);
+          await page.render({
+            canvasContext: canvas.getContext("2d"),
+            viewport: viewport,
+            transform: dpr !== 1 ? [dpr, 0, 0, dpr, 0, 0] : null
+          }).promise;
+        }
+      }
+
+      document.getElementById("pdfZoomIn").onclick = () => { zoom = Math.min(zoom + 0.25, 3); renderAll(); };
+      document.getElementById("pdfZoomOut").onclick = () => { zoom = Math.max(zoom - 0.25, 0.5); renderAll(); };
+
+      pdfjsLib.getDocument("{% url 'file_raw' file.id %}").promise
+        .then(doc => { pdfDoc = doc; return renderAll(); })
+        .catch(err => { stage.innerHTML = '<div class="fv-message">Could not open this PDF: ' + err.message + '</div>'; });
+    })();
+  </script>
+
+{% elif kind == "word" %}
+  <div class="docx-stage" id="docxStage"><div class="fv-message">Loading document…</div></div>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/docx-preview@0.3.5/dist/docx-preview.min.js"></script>
+  <script>
+    (function () {
+      const stage = document.getElementById("docxStage");
+      fetch("{% url 'file_raw' file.id %}")
+        .then(r => { if (!r.ok) throw new Error("HTTP " + r.status); return r.blob(); })
+        .then(blob => {
+          stage.innerHTML = "";
+          return docx.renderAsync(blob, stage, null, {
+            inWrapper: true,
+            ignoreLastRenderedPageBreak: true,
+            experimental: true,
+            renderHeaders: true,
+            renderFooters: true,
+            renderFootnotes: true
+          });
+        })
+        .catch(err => { stage.innerHTML = '<div class="fv-message">Could not open this document: ' + err.message + '</div>'; });
+    })();
+  </script>
+
+{% elif kind == "excel" or kind == "csv" %}
+  <div id="sheetGrid"></div>
+  {{ grid_data|json_script:"grid-data" }}
+  <script src="{% static 'JS/sheet_grid.js' %}"></script>
+  <script>
+    SheetGrid.create(document.getElementById("sheetGrid"),
+                     JSON.parse(document.getElementById("grid-data").textContent),
+                     { editable: false });
+  </script>
+
+{% elif kind == "image" %}
+  <div class="image-stage" id="imageStage">
+    <img src="{% url 'file_raw' file.id %}" alt="{{ file.file_name }}"
+         onclick="this.classList.toggle('zoomed'); document.getElementById('imageStage').classList.toggle('zoomed');">
+  </div>
+
+{% elif kind == "text" %}
+  <pre class="text-stage">{{ text_content }}</pre>
+
+{% else %}
+  <div class="fv-message">
+    Preview is not available for this file type. Use <strong>Download</strong> to open it on your computer.
+  </div>
+{% endif %}

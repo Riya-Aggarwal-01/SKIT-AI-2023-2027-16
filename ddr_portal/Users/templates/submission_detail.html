@@ -1,0 +1,114 @@
+{% load static %}
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>{{ document.title }} - Submissions</title>
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.10.5/font/bootstrap-icons.css" rel="stylesheet">
+  <link rel="stylesheet" href="{% static 'CSS/page_layout.css' %}">
+  <link rel="stylesheet" href="{% static 'CSS/file_viewer.css' %}">
+  <link rel="stylesheet" href="{% static 'CSS/features.css' %}">
+</head>
+<body>
+  {% include "partials/_top_bar.html" %}
+  <div class="breadcrumbs">
+    <a href="{% url 'role_redirect' %}">Dashboard</a> >
+    <a href="{% url 'submission_tracker' %}">Submission Tracker</a> >
+    <span>{{ document.title }}</span>
+  </div>
+
+  <div class="content-section">
+    {% include "partials/_messages.html" %}
+    <div class="page-head">
+      <div>
+        <h2>{{ document.title }}</h2>
+        <p>Folder: {{ document.folder.folder_name }}{% if document.description %} · {{ document.description }}{% endif %}</p>
+      </div>
+      <div class="fv-actions">
+        <span class="badge {{ status }}" style="align-self:center">{{ status_label }}</span>
+        <a class="fv-btn secondary" href="{% url 'uploaded_files' document.id %}"><i class="bi bi-files"></i> Uploaded files</a>
+      </div>
+    </div>
+
+    <div class="stat-row">
+      <div class="stat"><div class="num">{{ summary.expected }}</div><div class="lbl">Teachers assigned</div></div>
+      <div class="stat green"><div class="num">{{ summary.submitted }}</div><div class="lbl">Submitted ({{ summary.percent }}%)</div></div>
+      <div class="stat amber"><div class="num">{{ summary.late }}</div><div class="lbl">Submitted late</div></div>
+      <div class="stat red"><div class="num">{{ summary.pending }}</div><div class="lbl">Pending</div></div>
+    </div>
+
+    <div class="panel">
+      <h3><i class="bi bi-calendar-event"></i> Deadline</h3>
+      <form method="post">
+        {% csrf_token %}
+        <input type="hidden" name="action" value="save_deadline">
+        <div class="form-grid">
+          <div>
+            <label for="due_date">Due date</label>
+            <input type="date" id="due_date" name="due_date" required value="{{ deadline.due_date|date:'Y-m-d' }}">
+          </div>
+          <div class="full">
+            <label for="instructions">Instructions for teachers (shown on their My Submissions page and in reminder emails)</label>
+            <textarea id="instructions" name="instructions" rows="2" placeholder="e.g. Upload the filled template as Excel">{{ deadline.instructions }}</textarea>
+          </div>
+        </div>
+        <div class="form-actions">
+          <button type="submit" class="fv-btn"><i class="bi bi-check-lg"></i> {% if deadline %}Update deadline{% else %}Set deadline{% endif %}</button>
+        </div>
+      </form>
+      {% if deadline %}
+        <div class="form-actions">
+          <form method="post" onsubmit="return confirm('Email a reminder to all {{ summary.pending }} pending teacher(s) now?');">
+            {% csrf_token %}<input type="hidden" name="action" value="remind_all">
+            <button type="submit" class="fv-btn secondary" {% if not summary.pending %}disabled{% endif %}>
+              <i class="bi bi-envelope"></i> Email all pending teachers now
+            </button>
+          </form>
+          <form method="post" onsubmit="return confirm('Remove this deadline?');">
+            {% csrf_token %}<input type="hidden" name="action" value="remove_deadline">
+            <button type="submit" class="fv-btn danger"><i class="bi bi-x-circle"></i> Remove deadline</button>
+          </form>
+        </div>
+        <p class="muted" style="margin:12px 0 0">
+          Reminder emails are only sent when you click a reminder button. Nothing is sent automatically.
+        </p>
+      {% endif %}
+    </div>
+
+    {% if rows %}
+    <div class="table-wrap">
+      <table class="data">
+        <thead>
+          <tr><th>Teacher</th><th>Email</th><th>Status</th><th>Submitted on</th><th>Files</th><th>Last reminder</th><th></th></tr>
+        </thead>
+        <tbody>
+          {% for r in rows %}
+          <tr>
+            <td><strong>{{ r.user.get_full_name|default:r.user.username }}</strong></td>
+            <td class="muted">{{ r.user.email|default:"— no email —" }}</td>
+            <td><span class="badge {{ r.status }}">{{ r.status_label }}</span></td>
+            <td>{% if r.submission %}{{ r.submission.first|date:"d M Y, H:i" }}{% else %}<span class="muted">—</span>{% endif %}</td>
+            <td>{% if r.submission %}{{ r.submission.count }}{% else %}0{% endif %}</td>
+            <td class="muted">{% if r.last_reminder %}{{ r.last_reminder|date:"d M Y" }}{% else %}—{% endif %}</td>
+            <td class="actions">
+              {% if deadline and not r.submission %}
+              <form method="post" style="display:inline">
+                {% csrf_token %}
+                <input type="hidden" name="action" value="remind_one">
+                <input type="hidden" name="user_id" value="{{ r.user.id }}">
+                <button type="submit" class="link-btn" {% if not r.user.email %}disabled title="No email address"{% endif %}>Send reminder</button>
+              </form>
+              {% endif %}
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% else %}
+      <div class="empty-state">No teachers are assigned to this document yet. Assign them with the Faculty role on the <strong>Assign Roles</strong> page.</div>
+    {% endif %}
+  </div>
+</body>
+</html>

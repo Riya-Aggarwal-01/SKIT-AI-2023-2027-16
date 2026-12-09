@@ -1,0 +1,5 @@
+{% if messages %}
+  {% for m in messages %}
+    <div class="flash {{ m.tags|default:'info' }}">{{ m }}</div>
+  {% endfor %}
+{% endif %}

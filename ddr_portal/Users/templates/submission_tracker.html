@@ -1,0 +1,86 @@
+{% load static %}
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Submission Tracker - SKIT DDR Portal</title>
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.10.5/font/bootstrap-icons.css" rel="stylesheet">
+  <link rel="stylesheet" href="{% static 'CSS/page_layout.css' %}">
+  <link rel="stylesheet" href="{% static 'CSS/file_viewer.css' %}">
+  <link rel="stylesheet" href="{% static 'CSS/features.css' %}">
+</head>
+<body>
+  {% include "partials/_top_bar.html" %}
+  <div class="breadcrumbs">
+    <a href="{% url 'role_redirect' %}">Dashboard</a> > <span>Submission Tracker</span>
+  </div>
+
+  <div class="content-section">
+    {% include "partials/_messages.html" %}
+    <div class="page-head">
+      <div>
+        <h2><i class="bi bi-clipboard-check"></i> Submission Tracker</h2>
+        <p>Who has submitted each document, and who is still pending. Teachers are listed when they are assigned to a document on the Assign Roles page.</p>
+      </div>
+      <form class="inline-form" method="get" onsubmit="if(this.doc.value) location.href=this.doc.value; return false;">
+        <select name="doc" aria-label="Set a deadline for a document">
+          <option value="">Set a deadline for a document…</option>
+          {% for d in all_documents %}
+            <option value="{% url 'submission_detail' d.id %}">{{ d.title }} — {{ d.folder.folder_name }}</option>
+          {% endfor %}
+        </select>
+        <button type="submit" class="fv-btn"><i class="bi bi-calendar-plus"></i> Open</button>
+      </form>
+    </div>
+
+    <div class="stat-row">
+      <div class="stat"><div class="num">{{ summary.documents }}</div><div class="lbl">Tracked documents</div></div>
+      <div class="stat red"><div class="num">{{ summary.overdue }}</div><div class="lbl">Overdue</div></div>
+      <div class="stat amber"><div class="num">{{ summary.due_soon }}</div><div class="lbl">Due soon / upcoming</div></div>
+      <div class="stat green"><div class="num">{{ summary.completed }}</div><div class="lbl">Completed</div></div>
+      <div class="stat"><div class="num">{{ summary.pending_submissions }}</div><div class="lbl">Pending submissions</div></div>
+    </div>
+
+    <div class="filter-tabs">
+      <a href="?status=all" class="{% if status == 'all' %}active{% endif %}">All</a>
+      <a href="?status=pending" class="{% if status == 'pending' %}active{% endif %}">Not complete</a>
+      <a href="?status=overdue" class="{% if status == 'overdue' %}active{% endif %}">Overdue</a>
+      <a href="?status=completed" class="{% if status == 'completed' %}active{% endif %}">Completed</a>
+    </div>
+
+    {% if rows %}
+    <div class="table-wrap">
+      <table class="data">
+        <thead>
+          <tr><th>Document</th><th>Folder</th><th>Due date</th><th>Progress</th><th>Status</th><th></th></tr>
+        </thead>
+        <tbody>
+          {% for r in rows %}
+          <tr>
+            <td><a href="{% url 'submission_detail' r.document.id %}"><strong>{{ r.document.title }}</strong></a></td>
+            <td class="muted">{{ r.document.folder.folder_name }}</td>
+            <td>{% if r.deadline %}{{ r.deadline.due_date|date:"d M Y" }}{% else %}<span class="muted">—</span>{% endif %}</td>
+            <td>
+              {% if r.expected %}
+              <div class="progress{% if r.percent == 100 %} complete{% endif %}">
+                <div class="bar"><span style="width:{{ r.percent }}%"></span></div>
+                <small>{{ r.submitted }}/{{ r.expected }}</small>
+              </div>
+              {% else %}<span class="muted">No teachers assigned</span>{% endif %}
+            </td>
+            <td><span class="badge {{ r.status }}">{{ r.status_label }}</span></td>
+            <td class="actions"><a href="{% url 'submission_detail' r.document.id %}">Details</a></td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% else %}
+      <div class="empty-state">
+        No documents to show here. Assign teachers to documents on the <strong>Assign Roles</strong> page, or pick a document above to set a deadline.
+      </div>
+    {% endif %}
+  </div>
+</body>
+</html>

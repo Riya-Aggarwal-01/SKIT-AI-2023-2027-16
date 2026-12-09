@@ -1,0 +1,146 @@
+{% load static %}
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Search{% if q %}: {{ q }}{% endif %} - SKIT DDR Portal</title>
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.10.5/font/bootstrap-icons.css" rel="stylesheet">
+  <link rel="stylesheet" href="{% static 'CSS/page_layout.css' %}">
+  <link rel="stylesheet" href="{% static 'CSS/file_viewer.css' %}">
+  <link rel="stylesheet" href="{% static 'CSS/features.css' %}">
+</head>
+<body>
+  {% include "partials/_top_bar.html" %}
+  <div class="breadcrumbs">
+    <a href="{% url 'role_redirect' %}">Dashboard</a> > <span>Search</span>
+  </div>
+
+  <div class="content-section">
+    <div class="page-head"><div><h2><i class="bi bi-search"></i> Search</h2>
+      <p>Search by file name, teacher name, document or folder. Results only include what you have access to.</p></div></div>
+
+    <form class="search-form" method="get">
+      <input type="text" name="q" value="{{ q }}" placeholder="e.g. CO-PO, Ravi, attendance.xlsx" autofocus>
+      <select name="type" aria-label="Search in">
+        <option value="all" {% if scope == "all" %}selected{% endif %}>Everything</option>
+        <option value="files" {% if scope == "files" %}selected{% endif %}>Files</option>
+        <option value="documents" {% if scope == "documents" %}selected{% endif %}>Documents</option>
+        <option value="folders" {% if scope == "folders" %}selected{% endif %}>Folders</option>
+      </select>
+      <select name="kind" aria-label="File type">
+        <option value="">Any file type</option>
+        <option value="pdf" {% if kind == "pdf" %}selected{% endif %}>PDF</option>
+        <option value="word" {% if kind == "word" %}selected{% endif %}>Word</option>
+        <option value="excel" {% if kind == "excel" %}selected{% endif %}>Excel / CSV</option>
+        <option value="image" {% if kind == "image" %}selected{% endif %}>Images</option>
+      </select>
+      <button type="submit" class="fv-btn"><i class="bi bi-search"></i> Search</button>
+    </form>
+
+    {% if q %}
+      {% if total == 0 %}
+        <div class="empty-state">No results for “{{ q }}”. Try fewer or different words.</div>
+      {% endif %}
+
+      {% if files %}
+      <div class="result-group">
+        <h3>Files <small>({{ files|length }}{% if files|length == 200 %}+, showing newest 200{% endif %})</small></h3>
+        <div class="table-wrap">
+          <table class="data">
+            <thead><tr><th>File</th><th>Document</th><th>Folder</th><th>Uploaded by</th><th>Uploaded</th><th></th></tr></thead>
+            <tbody>
+              {% for f in files %}
+              <tr>
+                <td><strong class="hl">{{ f.file_name }}</strong> {% if f.kind %}<span class="fv-badge" style="font-size:10px">{{ f.kind }}</span>{% endif %}</td>
+                <td class="hl">{{ f.document.title }}</td>
+                <td class="muted hl">{{ f.folder.folder_name }}</td>
+                <td class="hl">{{ f.uploaded_by.get_full_name|default:f.uploaded_by.username }}</td>
+                <td class="muted">{{ f.upload_time|date:"d M Y" }}</td>
+                <td class="actions">
+                  <a href="{% url 'history_view_file' f.id %}">View</a>
+                  <a href="{% url 'history_download_file' f.id %}">Download</a>
+                  <a href="{% url 'file_versions' f.id %}">Versions</a>
+                </td>
+              </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      </div>
+      {% endif %}
+
+      {% if documents %}
+      <div class="result-group">
+        <h3>Documents <small>({{ documents|length }})</small></h3>
+        <div class="table-wrap">
+          <table class="data">
+            <thead><tr><th>Document</th><th>Folder</th><th>Description</th><th></th></tr></thead>
+            <tbody>
+              {% for d in documents %}
+              <tr>
+                <td><strong class="hl">{{ d.title }}</strong></td>
+                <td class="muted hl">{{ d.folder.folder_name }}</td>
+                <td class="muted hl">{{ d.description|default:"—"|truncatechars:90 }}</td>
+                <td class="actions"><a href="{% url 'uploaded_files' d.id %}">Uploaded files</a>
+                  {% if role_id == 1 or role_id == 2 %}<a href="{% url 'submission_detail' d.id %}">Submissions</a>{% endif %}</td>
+              </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      </div>
+      {% endif %}
+
+      {% if folders %}
+      <div class="result-group">
+        <h3>Folders <small>({{ folders|length }})</small></h3>
+        <div class="table-wrap">
+          <table class="data">
+            <thead><tr><th>Folder</th><th>Inside</th><th>Category</th><th></th></tr></thead>
+            <tbody>
+              {% for f in folders %}
+              <tr>
+                <td><strong class="hl">📁 {{ f.folder_name }}</strong></td>
+                <td class="muted">{{ f.parent.folder_name|default:"—" }}</td>
+                <td class="muted hl">{{ f.category|default:"—" }}</td>
+                <td class="actions"><a href="{% url 'folder_documents' f.id %}">Open</a></td>
+              </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      </div>
+      {% endif %}
+    {% else %}
+      <div class="empty-state">Type something above to search the portal.</div>
+    {% endif %}
+  </div>
+
+  {{ q|json_script:"search-q" }}
+  <script>
+    // highlight the search words in the results
+    (function () {
+      const q = JSON.parse(document.getElementById("search-q").textContent || '""').trim();
+      if (!q) return;
+      const words = q.split(/\s+/).filter(Boolean).map(w => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+      const re = new RegExp("(" + words.join("|") + ")", "gi");
+      document.querySelectorAll(".hl").forEach(el => {
+        const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+        const nodes = [];
+        while (walker.nextNode()) nodes.push(walker.currentNode);
+        nodes.forEach(node => {
+          if (!re.test(node.nodeValue)) return;
+          re.lastIndex = 0;
+          const span = document.createElement("span");
+          node.nodeValue.split(re).forEach((part, i) => {
+            if (i % 2) { const m = document.createElement("mark"); m.textContent = part; span.appendChild(m); }
+            else span.appendChild(document.createTextNode(part));
+          });
+          node.replaceWith(span);
+        });
+      });
+    })();
+  </script>
+</body>
+</html>

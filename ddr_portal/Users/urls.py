@@ -1,4 +1,6 @@
 from . import views
+from . import views_features
+from . import views_profile
 from django.urls import path
 from django.contrib.auth import views as auth_views
 
@@ -10,6 +12,7 @@ urlpatterns = [
     path('head/', views.head_view, name='head'),
     path('faculty/', views.faculty_view, name='faculty'),
     path('role_redirect/', views.role_redirect, name='role_redirect'),
+    path('select-role/', views.select_role, name='select_role'),
     path('password-reset/',
          auth_views.PasswordResetView.as_view(template_name='password_reset.html'),
          name='password_reset'),
@@ -48,9 +51,21 @@ urlpatterns = [
     path('history/download/<int:file_id>/', views.history_download_file, name='history_download_file'),
     path('history/delete/<int:file_id>/', views.history_delete_file, name='history_delete_file'),
     path('history/restore/<int:file_id>/', views.history_restore_file, name='history_restore_file'),
-    path('profile/', views.profile_view, name='profile'),
+    path('profile/', views_profile.profile_view, name='profile'),
+    path('profile/edit/', views_profile.profile_edit, name='profile_edit'),
+    path('profile/photo/<int:user_id>/', views_profile.profile_photo, name='profile_photo'),
     path('activity-log/', views.activity_log_view, name='activity_log'),
     path('pdf/<int:file_id>/', views.view_pdf, name='view_pdf'),
+    path('file/<int:file_id>/raw/', views.file_raw, name='file_raw'),
     path('view/image/<int:file_id>/', views.view_image, name='view_image'),
     path('preview/<int:file_id>/', views.file_preview, name='file_preview'),
+    # Submission tracking, reminders, versions, ZIP, search
+    path('submissions/', views_features.submission_tracker, name='submission_tracker'),
+    path('submissions/<int:document_id>/', views_features.submission_detail, name='submission_detail'),
+    path('my-submissions/', views_features.my_submissions, name='my_submissions'),
+    path('history/versions/<int:file_id>/', views_features.file_versions, name='file_versions'),
+    path('history/version/<int:version_id>/download/', views_features.version_download, name='version_download'),
+    path('history/version/<int:version_id>/restore/', views_features.version_restore, name='version_restore'),
+    path('folders/<int:folder_id>/zip/', views_features.folder_zip, name='folder_zip'),
+    path('search/', views_features.search, name='search'),
 ]

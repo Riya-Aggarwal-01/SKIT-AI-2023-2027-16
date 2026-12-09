@@ -155,3 +155,29 @@ body {
   border-color: #007bff;
   box-shadow: 0 0 5px rgba(0, 123, 255, 0.3);
 }
+/* user chip in the dashboard top bar */
+.user-chip {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  text-decoration: none;
+  color: #333;
+}
+
+.user-chip img,
+.user-chip .avatar-sm {
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  object-fit: cover;
+  background: #e6f0ff;
+  color: #003973;
+  font-weight: 700;
+  font-size: 14px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid #d5dce5;
+}
+
+.user-chip:hover .welcome-text { color: #003973; text-decoration: underline; }
