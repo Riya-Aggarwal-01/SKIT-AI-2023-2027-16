@@ -1,0 +1,71 @@
+{% load static %}
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>My Submissions - SKIT DDR Portal</title>
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.10.5/font/bootstrap-icons.css" rel="stylesheet">
+  <link rel="stylesheet" href="{% static 'CSS/page_layout.css' %}">
+  <link rel="stylesheet" href="{% static 'CSS/file_viewer.css' %}">
+  <link rel="stylesheet" href="{% static 'CSS/features.css' %}">
+</head>
+<body>
+  {% include "partials/_top_bar.html" %}
+  <div class="breadcrumbs">
+    <a href="{% url 'role_redirect' %}">Dashboard</a> > <span>My Submissions</span>
+  </div>
+
+  <div class="content-section">
+    <div class="page-head">
+      <div>
+        <h2><i class="bi bi-list-check"></i> My Submissions</h2>
+        <p>Documents you have been asked to upload, with their due dates.</p>
+      </div>
+    </div>
+
+    <div class="stat-row">
+      <div class="stat"><div class="num">{{ summary.total }}</div><div class="lbl">Assigned to me</div></div>
+      <div class="stat amber"><div class="num">{{ summary.pending }}</div><div class="lbl">Still to submit</div></div>
+      <div class="stat red"><div class="num">{{ summary.overdue }}</div><div class="lbl">Overdue</div></div>
+      <div class="stat green"><div class="num">{{ summary.done }}</div><div class="lbl">Submitted</div></div>
+    </div>
+
+    {% if rows %}
+    <div class="table-wrap">
+      <table class="data">
+        <thead><tr><th>Document</th><th>Folder</th><th>Due date</th><th>Status</th><th>Instructions</th><th></th></tr></thead>
+        <tbody>
+          {% for r in rows %}
+          <tr>
+            <td><strong>{{ r.document.title }}</strong></td>
+            <td class="muted">{{ r.document.folder.folder_name }}</td>
+            <td>
+              {% if r.deadline %}
+                {{ r.deadline.due_date|date:"d M Y" }}
+                {% if not r.submission %}
+                  <div class="muted">{% if r.days_left > 0 %}{{ r.days_left }} day{{ r.days_left|pluralize }} left{% elif r.days_left == 0 %}due today{% endif %}</div>
+                {% endif %}
+              {% else %}<span class="muted">No deadline</span>{% endif %}
+            </td>
+            <td>
+              <span class="badge {{ r.status }}">{{ r.status_label }}</span>
+              {% if r.submission %}<div class="muted">{{ r.submission.first|date:"d M Y" }}</div>{% endif %}
+            </td>
+            <td class="muted">{{ r.deadline.instructions|default:"—"|linebreaksbr }}</td>
+            <td class="actions">
+              <a class="fv-btn{% if r.submission %} secondary{% endif %}" href="{% url 'upload_document_list' r.document.folder_id %}">
+                <i class="bi bi-upload"></i> {% if r.submission %}Upload again{% else %}Upload{% endif %}
+              </a>
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% else %}
+      <div class="empty-state">Nothing has been assigned to you yet.</div>
+    {% endif %}
+  </div>
+</body>
+</html>

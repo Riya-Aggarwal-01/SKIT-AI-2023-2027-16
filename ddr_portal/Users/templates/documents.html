@@ -3,7 +3,7 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8">
-  <title>Documents in {{ subfolder_name }}</title>
+  <title>Documents in {{ folder.folder_name }}</title>
   <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.10.5/font/bootstrap-icons.css" rel="stylesheet">
   <style>
     body {
@@ -89,12 +89,20 @@
     <a href="{% url 'role_redirect' %}">Dashboard</a> >
     <a href="{% url 'folder_list' %}">Folders</a> >
     <a href="#">{{ folder.folder_name }}</a> >
-    <span>{{ subfolder_name }}</span>
+    <span>{{ folder.folder_name }}</span>
   </div>
 
   <!-- Folder Section -->
   <div class="folder-section">
-    <h2>{{ subfolder_name }}</h2>
+    <h2>{{ folder.folder_name }}</h2>
+    {% if role_id == 1 or role_id == 2 %}
+      <p>
+        <a href="{% url 'folder_zip' folder.id %}"
+           style="display:inline-block;padding:8px 14px;background:#003973;color:#fff;border-radius:6px;text-decoration:none;font-size:14px">
+          <i class="bi bi-file-earmark-zip"></i> Download this folder as ZIP
+        </a>
+      </p>
+    {% endif %}
 
     <!-- Subfolders Heading -->
     <h3>Subfolders</h3>

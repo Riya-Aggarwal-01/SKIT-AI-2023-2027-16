@@ -1,0 +1,19 @@
+{% load static %}
+<div class="top-bar">
+  <div class="left-side">
+    <div class="logo-placeholder">
+      <img src="{% static 'images/skit_logo.jpg' %}" alt="Logo">
+    </div>
+  </div>
+  <div class="right-side">
+    <i class="bi bi-house-door" title="Dashboard" onclick="location.href='{% url 'role_redirect' %}'"></i>
+    <i class="bi bi-person-circle" title="Profile" onclick="location.href='{% url 'profile' %}'"></i>
+  </div>
+</div>
+
+<div class="breadcrumbs">
+  <a href="{% url 'role_redirect' %}">Dashboard</a> >
+  <a href="{% url 'history_index' %}">History Files</a> >
+  <a href="{% url 'history_view_file' file.id %}">{{ file.file_name }}</a> >
+  <span>Edit</span>
+</div>

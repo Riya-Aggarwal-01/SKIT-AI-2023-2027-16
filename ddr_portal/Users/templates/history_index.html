@@ -84,13 +84,24 @@
           <td>
             {% if not f.is_deleted %}
               <a href="{% url 'history_view_file' f.id %}">View</a> |
-              {% if f.file_name|lower|slice:"-4:" == ".csv" or f.file_name|lower|slice:"-5:" == ".xlsx" %}
+              {% if f.editable %}
                 <a href="{% url 'history_edit_file' f.id %}">Edit</a> |
               {% endif %}
-              <a href="{% url 'history_download_file' f.id %}">Download</a> |
-              <a href="{% url 'history_delete_file' f.id %}" onclick="return confirm('Delete this file?');">Delete</a>
+              <a href="{% url 'history_download_file' f.id %}">Download</a>
+              {% if f.version_count %} | <a href="{% url 'file_versions' f.id %}">Previous version</a>{% endif %}
+              {% if f.can_manage %} |
+                <form method="post" action="{% url 'history_delete_file' f.id %}" style="display:inline"
+                      onsubmit="return confirm('Delete this file?');">
+                  {% csrf_token %}<button type="submit" style="background:none;border:none;padding:0;color:#0000EE;text-decoration:underline;cursor:pointer;font:inherit">Delete</button>
+                </form>
+              {% endif %}
+            {% elif f.can_manage %}
+              <form method="post" action="{% url 'history_restore_file' f.id %}" style="display:inline"
+                    onsubmit="return confirm('Restore this file?');">
+                {% csrf_token %}<button type="submit" style="background:none;border:none;padding:0;color:#0000EE;text-decoration:underline;cursor:pointer;font:inherit">Restore</button>
+              </form>
             {% else %}
-              <a href="{% url 'history_restore_file' f.id %}" onclick="return confirm('Restore this file?');">Restore</a>
+              <span style="color:#999">Deleted</span>
             {% endif %}
           </td>
         </tr>

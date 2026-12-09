@@ -73,16 +73,19 @@
         <td>{% if a.file %}{{ a.file.title }}{% else %}All Files{% endif %}</td>
         <td>{{ a.assigned_at }}</td>
         <td>
-          {% if a.role.role_name|lower == "admin" %}
-            <a href="{% url 'remove_role' a.id %}"
-               onclick="return confirm('Are you sure?') && confirm('This is the LAST admin! Are you REALLY sure?')">
-               Remove
-            </a>
+          {% if role_id == 1 %}
+            <form method="post" action="{% url 'remove_role' a.id %}" style="display:inline"
+              {% if a.role.role_name|lower == "admin" %}
+                onsubmit="return confirm('Remove this Admin assignment?') && confirm('If this is the LAST admin, nobody will be able to manage the portal. Are you REALLY sure?')"
+              {% else %}
+                onsubmit="return confirm('Are you sure you want to remove this role?')"
+              {% endif %}>
+              {% csrf_token %}
+              {% if a.role.role_name|lower == "admin" %}<input type="hidden" name="confirm_last_admin" value="yes">{% endif %}
+              <button type="submit" style="background:none;border:none;padding:0;color:#0000EE;text-decoration:underline;cursor:pointer;font:inherit">Remove</button>
+            </form>
           {% else %}
-            <a href="{% url 'remove_role' a.id %}"
-               onclick="return confirm('Are you sure you want to remove this role?')">
-               Remove
-            </a>
+            <span style="color:#999">—</span>
           {% endif %}
         </td>
       </tr>

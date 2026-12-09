@@ -1,0 +1,137 @@
+{% load static %}
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Edit: {{ file.file_name }}</title>
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.10.5/font/bootstrap-icons.css" rel="stylesheet">
+  <link rel="stylesheet" href="{% static 'CSS/page_layout.css' %}">
+  <link rel="stylesheet" href="{% static 'CSS/file_viewer.css' %}">
+</head>
+<body>
+  {% include "partials/_edit_header.html" %}
+
+  <div class="content-section">
+    <div class="fv-toolbar">
+      <div class="fv-title">
+        <h2>{{ file.file_name }}</h2>
+        <span class="fv-badge">word</span>
+      </div>
+      <div class="fv-actions">
+        <span class="fv-status" id="saveStatus"></span>
+        <a class="fv-btn secondary" href="{% url 'history_view_file' file.id %}"><i class="bi bi-x-lg"></i> Close</a>
+        <button type="button" class="fv-btn success" id="saveBtn" disabled><i class="bi bi-save"></i> Save</button>
+      </div>
+    </div>
+
+    {% if error %}
+      <div class="error-box">{{ error }}</div>
+    {% else %}
+      <p class="fv-hint">
+        <i class="bi bi-info-circle"></i>
+        Edit the document as you would in Word. Page size, margins, headers and footers are kept when you save.
+        Text boxes, shapes, comments and footnotes in the original are simplified or dropped by this editor.
+      </p>
+      <div class="word-editor-wrap">
+        <textarea id="wordEditor"></textarea>
+      </div>
+      {{ doc_html|json_script:"doc-html" }}
+    {% endif %}
+  </div>
+
+  <script src="{% static 'JS/file_save.js' %}"></script>
+  {% if not error %}
+  <script src="https://cdn.jsdelivr.net/npm/tinymce@6.8.5/tinymce.min.js" referrerpolicy="origin"></script>
+  <script>
+    (function () {
+      FileSaver.init({
+        saveUrl: "{% url 'history_save_file' file.id %}",
+        csrfToken: "{{ csrf_token }}",
+        statusEl: document.getElementById("saveStatus")
+      });
+
+      const saveBtn = document.getElementById("saveBtn");
+      const initialHtml = JSON.parse(document.getElementById("doc-html").textContent);
+
+      tinymce.init({
+        selector: "#wordEditor",
+        promotion: false,
+        branding: false,
+        height: "78vh",
+        menubar: "file edit view insert format table",
+        plugins: "lists advlist table image link charmap searchreplace pagebreak wordcount fullscreen code",
+        toolbar: [
+          "undo redo | blocks fontfamily fontsize | bold italic underline strikethrough | forecolor backcolor removeformat",
+          "alignleft aligncenter alignright alignjustify | bullist numlist outdent indent | table image link charmap pagebreak | searchreplace fullscreen"
+        ],
+        font_size_formats: "8pt 9pt 10pt 11pt 12pt 14pt 16pt 18pt 20pt 24pt 28pt 36pt",
+        font_family_formats:
+          "Calibri=Calibri,sans-serif; Arial=Arial,sans-serif; Times New Roman='Times New Roman',serif; " +
+          "Cambria=Cambria,serif; Georgia=Georgia,serif; Verdana=Verdana,sans-serif; Courier New='Courier New',monospace",
+        pagebreak_separator: "<!-- pagebreak -->",
+        table_default_attributes: { border: "1" },
+        table_default_styles: { "border-collapse": "collapse", width: "100%" },
+        paste_data_images: true,
+        automatic_uploads: true,
+        // Keep images inside the document (as embedded data) instead of uploading them.
+        images_upload_handler: blobInfo =>
+          Promise.resolve("data:" + blobInfo.blob().type + ";base64," + blobInfo.base64()),
+        image_title: true,
+        file_picker_types: "image",
+        file_picker_callback: (callback) => {
+          const input = document.createElement("input");
+          input.type = "file";
+          input.accept = "image/*";
+          input.onchange = () => {
+            const file = input.files[0];
+            const reader = new FileReader();
+            reader.onload = () => callback(reader.result, { alt: file.name });
+            reader.readAsDataURL(file);
+          };
+          input.click();
+        },
+        content_style: `
+          html { background: #e9edf2; }
+          body {
+            font-family: Calibri, Arial, sans-serif; font-size: 11pt; line-height: 1.4; color: #000;
+            background: #fff; max-width: 794px; min-height: 1000px; box-sizing: border-box;
+            margin: 20px auto; padding: 72px 80px; box-shadow: 0 2px 8px rgba(0,0,0,0.15);
+          }
+          table { border-collapse: collapse; }
+          td, th { border: 1px solid #999; padding: 4px 6px; vertical-align: top; }
+          td p, th p { margin: 0; }
+          img { max-width: 100%; height: auto; }
+          .mce-pagebreak { border-top: 2px dashed #9aa9b9; height: 10px; width: 100%; margin: 20px 0; }
+        `,
+        setup: editor => {
+          editor.on("init", () => {
+            editor.setContent(initialHtml || "<p></p>");
+            editor.undoManager.clear();
+            saveBtn.disabled = false;
+          });
+          editor.on("input change undo redo ExecCommand", () => FileSaver.markDirty());
+          editor.addShortcut("meta+s", "Save", () => save());
+        }
+      });
+
+      async function save() {
+        const editor = tinymce.get("wordEditor");
+        if (!editor) return;
+        saveBtn.disabled = true;
+        await editor.uploadImages();
+        const html = editor.getContent();
+        const ok = await FileSaver.save(new Blob([html], { type: "text/html" }));
+        saveBtn.disabled = false;
+        if (ok) editor.setDirty(false);
+      }
+
+      saveBtn.onclick = save;
+      document.addEventListener("keydown", e => {
+        if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") { e.preventDefault(); save(); }
+      });
+    })();
+  </script>
+  {% endif %}
+</body>
+</html>

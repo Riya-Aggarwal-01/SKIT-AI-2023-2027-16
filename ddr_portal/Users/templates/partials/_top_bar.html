@@ -1,0 +1,15 @@
+{% load static %}
+<div class="top-bar">
+  <div class="left-side">
+    <div class="logo-placeholder">
+      <img src="{% static 'images/skit_logo.jpg' %}" alt="Logo">
+    </div>
+    <form class="top-search" method="get" action="{% url 'search' %}">
+      <input type="search" name="q" value="{{ q|default:'' }}" placeholder="Search files, teachers, documents…" aria-label="Search">
+    </form>
+  </div>
+  <div class="right-side">
+    <i class="bi bi-house-door" title="Dashboard" onclick="location.href='{% url 'role_redirect' %}'"></i>
+    <i class="bi bi-person-circle" title="Profile" onclick="location.href='{% url 'profile' %}'"></i>
+  </div>
+</div>

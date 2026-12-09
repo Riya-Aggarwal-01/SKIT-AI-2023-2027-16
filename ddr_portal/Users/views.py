@@ -28,14 +28,16 @@ import mimetypes
 
 # Local imports
 from .forms import CustomUserCreationForm, CustomLoginForm
+from . import office
+from .versions import save_version, version_counts
 from .models import (
     Folder, Document, Upload, Role, FolderUserRole,
     UserRole
 )
-from .utils import get_user_role_id
-
-
-from .forms import CustomUserCreationForm, CustomLoginForm
+from .utils import (
+    ACTIVE_ROLE_SESSION_KEY, ROLE_DASHBOARDS, ADMIN, HEAD,
+    get_active_role_id, get_user_roles, role_required,
+)
 
 
 def home_view(request):
@@ -59,7 +61,9 @@ def login_view(request):
         if form.is_valid():
             user = form.get_user()
             login(request, user)
-            return redirect('/role_redirect')
+            # Fresh login: make the user pick a role again.
+            request.session.pop(ACTIVE_ROLE_SESSION_KEY, None)
+            return redirect('role_redirect')
     else:
         form = CustomLoginForm()
     return render(request, 'login.html', {'form': form})
@@ -69,52 +73,79 @@ def logout_view(request):
     logout(request)
     return redirect('login')
 
-def get_user_role(user_id):
-    with connection.cursor() as cursor:
-        cursor.execute("SELECT role_id FROM USER_ROLES WHERE user_id = %s", [user_id])
-        row = cursor.fetchone()
-    if row:
-        return row[0]
-    return None
+
+def _dashboard_for_role(request, required_role_id, template):
+    """Render a role dashboard only when the user is acting as that role."""
+    active_role = get_active_role_id(request)
+    if active_role == required_role_id:
+        return render(request, template)
+    if active_role is None:
+        # Several roles and none chosen yet, or no role at all.
+        return redirect('role_redirect')
+    return HttpResponseForbidden("You do not have permission to access this page.")
 
 @login_required
 def admin_view(request):
-    role = get_user_role(request.user.id)
-    if role != 1:
-        return HttpResponseForbidden("You do not have permission to access this page.")
-    return render(request, 'admin.html')
+    return _dashboard_for_role(request, 1, 'admin.html')
 
 @login_required
 def head_view(request):
-    role = get_user_role(request.user.id)
-    if role != 2:
-        return HttpResponseForbidden("You do not have permission to access this page.")
-    return render(request, 'head.html')
+    return _dashboard_for_role(request, 2, 'head.html')
 
 @login_required
 def faculty_view(request):
-    role = get_user_role(request.user.id)
-    if role != 3:
-        return HttpResponseForbidden("You do not have permission to access this page.")
-    return render(request, 'faculty.html')
+    return _dashboard_for_role(request, 3, 'faculty.html')
 
 @login_required
 def role_redirect(request):
-    user_id = request.user.id
-    with connection.cursor() as cursor:
-        cursor.execute("SELECT role_id FROM USER_ROLES WHERE user_id = %s", [user_id])
-        row = cursor.fetchone()
+    """Send the user to the dashboard of the role they are acting as.
+    If they hold several roles and haven't chosen one yet, ask them to."""
+    roles = get_user_roles(request.user.id)
 
-    if row:
-        role_id = row[0]
-        if role_id == 1:
-            return redirect('admin')
-        elif role_id == 2:
-            return redirect('head')
-        elif role_id == 3:
-            return redirect('faculty')
+    if not roles:
+        logout(request)
+        messages.error(request, "No role has been assigned to your account yet. Please contact the administrator.")
+        return redirect('login')
 
-    return redirect('login')
+    active_role = get_active_role_id(request)
+    if active_role is None:
+        return redirect('select_role')
+
+    return redirect(ROLE_DASHBOARDS.get(active_role, 'login'))
+
+
+@login_required
+def select_role(request):
+    """Page that lets a user with several roles choose which one to use."""
+    roles = get_user_roles(request.user.id)
+
+    if not roles:
+        return redirect('role_redirect')
+
+    if request.method == 'POST':
+        try:
+            chosen = int(request.POST.get('role_id', ''))
+        except ValueError:
+            chosen = None
+
+        if chosen in [r['role_id'] for r in roles] and chosen in ROLE_DASHBOARDS:
+            request.session[ACTIVE_ROLE_SESSION_KEY] = chosen
+            return redirect(ROLE_DASHBOARDS[chosen])
+        messages.error(request, "Please choose one of your assigned roles.")
+
+    # A single role needs no choice.
+    if len(roles) == 1:
+        request.session[ACTIVE_ROLE_SESSION_KEY] = roles[0]['role_id']
+        return redirect(ROLE_DASHBOARDS.get(roles[0]['role_id'], 'login'))
+
+    role_icons = {1: 'bi-shield-lock', 2: 'bi-person-badge', 3: 'bi-mortarboard'}
+    for r in roles:
+        r['icon'] = role_icons.get(r['role_id'], 'bi-person')
+
+    return render(request, 'select_role.html', {
+        'roles': roles,
+        'active_role_id': request.session.get(ACTIVE_ROLE_SESSION_KEY),
+    })
 
 # -----------------------------
 # Folder and document views
@@ -262,10 +293,7 @@ def upload_folder_list(request):
     user = request.user
 
     # Check if user is admin
-    is_admin = FolderUserRole.objects.filter(
-        user=user,
-        role__role_name__iexact="admin"
-    ).exists()
+    is_admin = get_active_role_id(request) == ADMIN
 
     if is_admin:
         # Admin sees all root folders
@@ -283,10 +311,7 @@ def upload_folder_list(request):
 @login_required
 def upload_document_list(request, folder_id):
     user = request.user
-    is_admin = FolderUserRole.objects.filter(
-        user=user,
-        role__role_name__iexact="admin"
-    ).exists()
+    is_admin = get_active_role_id(request) == ADMIN
 
     if not is_admin:
         has_access = FolderUserRole.objects.filter(user=user, folder_id=folder_id).exists()
@@ -373,7 +398,7 @@ def get_visible_documents(user, folder):
     faculty_roles = user_roles.filter(role__name='Faculty', file__isnull=False, is_active=True, is_deleted=False)
     return Document.objects.filter(id__in=faculty_roles.values_list('file_id', flat=True), is_active=True, is_deleted=False)
 
-@login_required
+@role_required(ADMIN)
 def assign_folder_role(request):
     from django.utils.timezone import now
 
@@ -493,7 +518,7 @@ def assign_recursive(user_id, folder_id, role_id):
         assign_recursive(user_id, sub.id, role_id)
 
 
-@login_required
+@role_required(HEAD)
 def under_head_role(request):
     if request.method == "GET":
         # Get current user
@@ -510,7 +535,7 @@ def under_head_role(request):
         return render(request, "error.html", {"message": "Invalid request method."})
 
 
-@login_required
+@role_required(ADMIN)
 def folder_role_assignments(request):
     assignments = FolderUserRole.objects.select_related("user", "folder", "role", "file").all()
     return render(request, "folder_role_assignments.html", {"assignments": assignments})
@@ -530,39 +555,28 @@ def folder_role_assignments(request):
         "documents": documents
     })
 
-@login_required
+@require_POST
+@role_required(ADMIN)
 def remove_role(request, user_role_id):
     role_instance = get_object_or_404(FolderUserRole, id=user_role_id)
 
-    # Check if removing last admin
+    # Removing the last Admin assignment needs the extra confirmation sent by the page.
     if role_instance.role.role_name.lower() == "admin":
         admin_count = FolderUserRole.objects.filter(role__role_name__iexact="admin").count()
-        if admin_count <= 1:
-            # First confirmation
-            confirm1 = request.GET.get("confirm1")
-            confirm2 = request.GET.get("confirm2")
-
-            if not confirm1:
-                messages.warning(request, "Are you sure you want to remove the LAST admin? Click again to confirm.")
-                return redirect(f"{request.path}?confirm1=true")
-
-            if not confirm2:
-                messages.warning(request, "This is your FINAL confirmation. Click again to permanently remove.")
-                return redirect(f"{request.path}?confirm1=true&confirm2=true")
+        if admin_count <= 1 and request.POST.get("confirm_last_admin") != "yes":
+            messages.error(request, "This is the last Admin assignment. Removal was not confirmed.")
+            return redirect("folder_role_assignments")
 
     role_instance.delete()
     messages.success(request, "Role removed successfully.")
     return redirect("folder_role_assignments")
 
-@login_required
+@role_required(ADMIN, HEAD)
 def edit_list(request):
     user = request.user
 
     # Check if user is admin
-    is_admin = FolderUserRole.objects.filter(
-        user=user,
-        role__role_name__iexact="admin"
-    ).exists()
+    is_admin = get_active_role_id(request) == ADMIN
 
     if is_admin:
         # Admin sees all root folders
@@ -578,7 +592,7 @@ def edit_list(request):
     return render(request, 'edit_list.html', {'folders': folders})
 
 
-@login_required
+@role_required(ADMIN, HEAD)
 def folder_documents_edit(request, folder_id):
     # Get the current folder
     folder = get_object_or_404(Folder, id=folder_id, is_active=True)
@@ -611,6 +625,7 @@ def folder_documents_edit(request, folder_id):
     })
 
 
+@role_required(ADMIN, HEAD)
 def edit_dynamic_table(request, doc_id):
     document = get_object_or_404(Document, id=doc_id, is_deleted=False)
 
@@ -677,9 +692,10 @@ def edit_dynamic_table(request, doc_id):
         "columns": columns,
     })
 
+@login_required
 def uploaded_files(request, document_id):
     document = get_object_or_404(Document, id=document_id)
-    files = Upload.objects.filter(document=document, is_deleted=False)
+    files = Upload.objects.filter(document=document, is_deleted=False).defer('file_blob')
 
     return render(request, 'uploaded_files.html', {
         'document': document,
@@ -691,14 +707,9 @@ def uploaded_files(request, document_id):
 def history_index(request):
     user = request.user
 
-    # Get user's role name
-    try:
-        role_name = UserRole.objects.select_related('role').get(user=user).role.role_name.lower()
-    except UserRole.DoesNotExist:
-        role_name = None
-
-    if role_name == "admin":
-        files = Upload.objects.select_related('uploaded_by', 'folder', 'document').filter(
+    # Admin sees everything only while acting as Admin
+    if get_active_role_id(request) == ADMIN:
+        files = Upload.objects.select_related('uploaded_by', 'folder', 'document').defer('file_blob').filter(
             folder__is_active=True,
             document__is_deleted=False
         ).order_by('-upload_time')
@@ -718,13 +729,68 @@ def history_index(request):
             file__is_deleted=False
         ).values_list('file_id', flat=True)
 
-        files = Upload.objects.select_related('uploaded_by', 'folder', 'document').filter(
+        files = Upload.objects.select_related('uploaded_by', 'folder', 'document').defer('file_blob').filter(
             Q(document_id__in=file_ids) | Q(folder_id__in=folder_ids),
             folder__is_active=True,
             document__is_deleted=False
         ).order_by('-upload_time')
 
+    files = list(files)
+    head_folders = _head_folder_ids(user)
+    counts = version_counts(f.id for f in files)
+    for f in files:
+        f.version_count = counts.get(f.id, 0)
+        f.can_manage = can_manage_file(request, f, head_folders)
+        f.editable = f.can_manage and office.is_editable(f.file_name)
     return render(request, 'history_index.html', {'files': files})
+
+# -----------------------------
+# File viewing / editing (PDF, Word, Excel, CSV, images)
+# -----------------------------
+
+def _head_folder_ids(user):
+    return set(FolderUserRole.objects.filter(
+        user=user, role__role_name__iexact="head"
+    ).values_list("folder_id", flat=True))
+
+
+def can_manage_file(request, file, head_folders=None):
+    """Admin, the teacher who uploaded the file, or a Head of the file's folder."""
+    role = get_active_role_id(request)
+    if role == ADMIN or file.uploaded_by_id == request.user.id:
+        return True
+    if role == HEAD:
+        if head_folders is None:
+            head_folders = _head_folder_ids(request.user)
+        return file.folder_id in head_folders
+    return False
+
+
+def _file_viewer_context(file, request=None):
+    """Everything the shared viewer (partials/_file_viewer.html) needs."""
+    kind = office.file_kind(file.file_name)
+    context = {
+        "file": file,
+        "kind": kind,
+        "editable": kind in office.EDITABLE_KINDS and (request is None or can_manage_file(request, file)),
+        "grid_data": None,
+        "text_content": "",
+        "message": None,
+    }
+    try:
+        blob = bytes(file.file_blob or b"")
+        if not blob:
+            context["message"] = "This file is empty."
+        elif kind == "excel":
+            context["grid_data"] = office.excel_to_grid(blob, office.file_ext(file.file_name))
+        elif kind == "csv":
+            context["grid_data"] = office.csv_to_grid(blob)
+        elif kind == "text":
+            context["text_content"] = blob[:2_000_000].decode("utf-8", errors="replace")
+    except Exception as e:
+        context["message"] = f"This file could not be opened: {e}"
+    return context
+
 
 @login_required
 def history_view_file(request, file_id):
@@ -734,79 +800,116 @@ def history_view_file(request, file_id):
         folder__is_active=True,
         document__is_deleted=False
     )
+    return render(request, "history_view.html", _file_viewer_context(file, request))
 
-    filename = file.file_name.lower()
-    headers, rows = [], []
-    preview_type, text_content, images_data = None, "", []
 
+@login_required
+def file_raw(request, file_id):
+    """Serve the stored file inline so the browser viewers (PDF.js, docx-preview, <img>) can load it."""
+    file = get_object_or_404(Upload, id=file_id)
+    ext = office.file_ext(file.file_name)
+    kind = office.file_kind(file.file_name)
+    response = HttpResponse(bytes(file.file_blob or b""),
+                            content_type=office.CONTENT_TYPES.get(ext, "application/octet-stream"))
+    safe_name = (file.file_name or "file").replace('"', "")
+    disposition = "inline" if kind else "attachment"
+    response["Content-Disposition"] = f'{disposition}; filename="{safe_name}"'
+    response["X-Content-Type-Options"] = "nosniff"
+    response["Cache-Control"] = "no-store"
+    return response
+
+
+@login_required
+def history_edit_file(request, file_id):
+    file = get_object_or_404(
+        Upload,
+        id=file_id,
+        folder__is_active=True,
+        document__is_deleted=False
+    )
+    if not can_manage_file(request, file):
+        return HttpResponseForbidden("You do not have permission to edit this file.")
+    kind = office.file_kind(file.file_name)
+    ext = office.file_ext(file.file_name)
+    context = {"file": file, "kind": kind, "file_id": file.id}
+
+    if kind not in office.EDITABLE_KINDS:
+        messages.error(request, "This file type cannot be edited in the browser.")
+        return redirect("history_view_file", file_id=file.id)
+
+    if kind == "pdf":
+        return render(request, "history_edit_pdf.html", context)
+
+    blob = bytes(file.file_blob or b"")
     try:
-        if filename.endswith(".csv"):
-            # Read CSV
-            content = file.file_blob.decode("utf-8")
-            reader = list(csv.reader(io.StringIO(content)))
-            if reader:
-                headers = reader[0]
-                rows = reader[1:]
-
-        elif filename.endswith(".xlsx"):
-            # Read Excel
-            in_memory_file = io.BytesIO(file.file_blob)
-            wb = openpyxl.load_workbook(in_memory_file, data_only=True)
-            sheet = wb.active
-            data = list(sheet.iter_rows(values_only=True))
-
-            if data:
-                headers = [str(cell) if cell is not None else "" for cell in data[0]]
-                rows = [
-                    [str(cell) if cell is not None else "" for cell in row]
-                    for row in data[1:]
-                ]
-
-        elif filename.endswith(".pdf"):
-            # Mark for PDF preview
-            preview_type = "pdf"
-
-        elif filename.endswith(".docx"):
-            # Extract text and images from DOCX
-            in_memory_file = io.BytesIO(file.file_blob)
-            doc = DocxDocument(in_memory_file)
-
-            # Extract text
-            text_content = "\n".join([p.text for p in doc.paragraphs if p.text.strip()])
-
-            # Extract images as base64
-            for rel in doc.part.rels.values():
-                if "image" in rel.reltype:
-                    image_stream = rel.target_part.blob
-                    b64 = base64.b64encode(image_stream).decode('utf-8')
-                    mime = rel.target_part.content_type  # e.g., image/png
-                    images_data.append(f"data:{mime};base64,{b64}")
-
-            preview_type = "docx"
-
-        elif filename.endswith((".jpg", ".jpeg", ".png", ".gif", ".bmp", ".webp")):
-            # Image preview
-            preview_type = "image"
+        if kind == "word":
+            context["doc_html"] = office.docx_to_html(blob)
+            return render(request, "history_edit_word.html", context)
+        if kind == "excel":
+            context["grid_data"] = office.excel_to_grid(blob, ext)
         else:
-            return render(request, "history_view.html", {
-                "file": file,
-                "headers": None,
-                "rows": None,
-                "preview_type": None,
-                "message": "Preview not supported for this file type."
-            })
-
-        return render(request, "history_view.html", {
-            "file": file,
-            "headers": headers,
-            "rows": rows,
-            "preview_type": preview_type,
-            "text_content": text_content,
-            "images_data": images_data
-        })
-
+            context["grid_data"] = office.csv_to_grid(blob)
     except Exception as e:
-        return HttpResponse(f"Error while reading file: {e}")
+        context["error"] = f"This file could not be opened for editing: {e}"
+        template = "history_edit_word.html" if kind == "word" else "history_edit.html"
+        return render(request, template, context)
+
+    return render(request, "history_edit.html", context)
+
+
+@require_POST
+@login_required
+def history_save_file(request, file_id):
+    """Save an edited file. The new content arrives as an uploaded file named 'content':
+       PDF -> the new PDF bytes, Word -> editor HTML, Excel/CSV -> JSON list of changed cells."""
+    file = get_object_or_404(
+        Upload,
+        id=file_id,
+        folder__is_active=True,
+        document__is_deleted=False
+    )
+    if not can_manage_file(request, file):
+        return JsonResponse({"success": False, "error": "You do not have permission to edit this file."}, status=403)
+    kind = office.file_kind(file.file_name)
+    ext = office.file_ext(file.file_name)
+    upload = request.FILES.get("content")
+
+    if kind not in office.EDITABLE_KINDS:
+        return JsonResponse({"success": False, "error": "This file type cannot be edited."}, status=400)
+    if upload is None:
+        return JsonResponse({"success": False, "error": "No content was sent."}, status=400)
+
+    data = upload.read()
+    original = bytes(file.file_blob or b"")
+    try:
+        if kind == "pdf":
+            if not data.startswith(b"%PDF"):
+                return JsonResponse({"success": False, "error": "The edited file is not a valid PDF."}, status=400)
+            new_blob = data
+        elif kind == "word":
+            new_blob = office.html_to_docx(original, data.decode("utf-8"))
+        elif kind == "excel":
+            new_blob = office.save_excel_edits(original, ext, json.loads(data.decode("utf-8")))
+        else:  # csv
+            new_blob = office.save_csv_edits(original, json.loads(data.decode("utf-8")))
+    except Exception as e:
+        return JsonResponse({"success": False, "error": f"Could not save the file: {e}"}, status=400)
+
+    with transaction.atomic():
+        # Keep the previous content so it can be restored from Version History.
+        save_version(file, request.user, f"Before edit by {request.user.get_full_name() or request.user.username}")
+        file.file_blob = new_blob
+        file.file_size = len(new_blob)
+        file.sha256_hash = hashlib.sha256(new_blob).hexdigest()
+        file.save(update_fields=["file_blob", "file_size", "sha256_hash"])
+
+        ActivityLog.objects.create(
+            user=request.user,
+            upload=file,
+            file_name=file.file_name,
+            action="EDIT"
+        )
+    return JsonResponse({"success": True})
 
 
 @login_required
@@ -816,106 +919,6 @@ def view_pdf(request, file_id):
     return FileResponse(io.BytesIO(file.file_blob), content_type="application/pdf")
 
 @login_required
-def history_edit_file(request, file_id):
-    file_obj = get_object_or_404(
-        Upload,
-        id=file_id,
-        folder__is_active=True,
-        document__is_deleted=False
-    )
-
-    extension = file_obj.file_name.lower().split('.')[-1]
-
-    try:
-        file_data = file_obj.file_blob
-        file_stream = BytesIO(file_data)
-
-        if extension == 'csv':
-            df = pd.read_csv(file_stream)
-            if df.empty:
-                return render(request, 'history_edit.html', {'error': 'File is empty or unreadable.'})
-            context = {
-                'df': df.to_dict(orient='records'),
-                'columns': df.columns,
-                'file_id': file_id,
-                'file_type': 'csv'
-            }
-
-        elif extension in ['xls', 'xlsx']:
-            df = pd.read_excel(file_stream, engine='openpyxl')
-            if df.empty:
-                return render(request, 'history_edit.html', {'error': 'File is empty or unreadable.'})
-            context = {
-                'df': df.to_dict(orient='records'),
-                'columns': df.columns,
-                'file_id': file_id,
-                'file_type': 'excel'
-            }
-
-        else:
-            return render(request, 'history_edit.html', {'error': 'Unsupported file format'})
-
-        #  Activity log
-        ActivityLog.objects.create(
-            user=request.user,
-            upload=file_obj,
-            file_name=file_obj.file_name,
-            action="EDIT"
-        )
-
-        return render(request, 'history_edit.html', context)
-
-    except Exception as e:
-        return render(request, 'history_edit.html', {
-            'error': f' Error reading file: {e}'
-        })
-
-@login_required
-def history_save_file(request, file_id):
-    file = get_object_or_404(
-        Upload,
-        id=file_id,
-        folder__is_active=True,
-        document__is_deleted=False
-    )
-
-    extension = file.file_name.lower().split('.')[-1]
-
-    try:
-        if extension in ['csv', 'xls', 'xlsx']:
-            # Recreate DataFrame from POST data
-            headers = request.POST.getlist('columns')
-            total_rows = int(request.POST.get('total_rows', 0))
-
-            rows = []
-            for i in range(total_rows):
-                row = [request.POST.get(f'{col}_{i}', '') for col in headers]
-                rows.append(row)
-
-            df = pd.DataFrame(rows, columns=headers)
-
-            # Save updated file_blob
-            if extension == 'csv':
-                file.file_blob = df.to_csv(index=False, header=True).encode('utf-8')
-            else:  # Excel (xls / xlsx)
-                output = BytesIO()
-                with pd.ExcelWriter(output, engine='openpyxl') as writer:
-                    df.to_excel(writer, index=False, header=True)
-                file.file_blob = output.getvalue()
-
-            file.save()
-
-            # Instead of going back → show updated preview
-            return redirect('history_edit_file', file_id=file.id)
-
-        else:
-            return redirect('history_edit_file', file_id=file.id)
-
-    except Exception as e:
-        print("Error while saving file:", e)
-        return redirect('history_edit_file', file_id=file.id)
-
-
 def history_download_file(request, file_id):
     file_obj = get_object_or_404(Upload, id=file_id)
 
@@ -930,9 +933,12 @@ def history_download_file(request, file_id):
     return response
 
 
+@require_POST
 @login_required
 def history_delete_file(request, file_id):
     file_obj = get_object_or_404(Upload, id=file_id)
+    if not can_manage_file(request, file_obj):
+        return HttpResponseForbidden("You do not have permission to delete this file.")
     file_obj.is_deleted = True
     file_obj.save()
     ActivityLog.objects.create(
@@ -946,7 +952,7 @@ def history_delete_file(request, file_id):
     return redirect('history_index')
 
 
-@login_required
+@role_required(ADMIN)
 def edit_folders(request):
     if request.method == "POST":
         action = request.POST.get("action")
@@ -1027,7 +1033,7 @@ def soft_delete_folder_and_descendants(root_folder):
         Document.objects.filter(folder_id__in=all_folder_ids, is_deleted=False).update(is_deleted=True)
 
 
-@login_required
+@role_required(ADMIN)
 def edit_folder_documents(request, folder_id):
     folder = get_object_or_404(Folder, id=folder_id, is_active=True)
 
@@ -1100,15 +1106,19 @@ def edit_folder_documents(request, folder_id):
         "subfolders": subfolders,
     })
 
-@login_required
+@role_required(ADMIN)
 def activity_log_view(request):
 
     logs = ActivityLog.objects.select_related("user", "upload").order_by("-timestamp")
     return render(request, "activity_log.html", {"logs": logs})
 
 
+@require_POST
+@login_required
 def history_restore_file(request, file_id):
     file_obj = get_object_or_404(Upload, id=file_id)
+    if not can_manage_file(request, file_obj):
+        return HttpResponseForbidden("You do not have permission to restore this file.")
     file_obj.is_deleted = False
     file_obj.upload_time = timezone.now()  
     file_obj.save()
@@ -1130,88 +1140,12 @@ def view_image(request, file_id):
 
 @login_required
 def file_preview(request, file_id=None):
-    folders = Folder.objects.filter(is_active=True).prefetch_related("upload_set")
-    file = None
-    headers, rows = [], []
-    preview_type, text_content, images_data = None, "", []
-
-    if file_id:
-        file = get_object_or_404(
-            Upload,
-            id=file_id,
-            folder__is_active=True,
-            document__is_deleted=False
-        )
-
-        filename = file.file_name.lower()
-
-        try:
-            if filename.endswith(".csv"):
-                content = file.file_blob.decode("utf-8")
-                reader = list(csv.reader(io.StringIO(content)))
-                if reader:
-                    headers = reader[0]
-                    rows = reader[1:]
-
-            elif filename.endswith(".xlsx"):
-                in_memory_file = io.BytesIO(file.file_blob)
-                wb = openpyxl.load_workbook(in_memory_file, data_only=True)
-                sheet = wb.active
-                data = list(sheet.iter_rows(values_only=True))
-
-                if data:
-                    headers = [str(cell) if cell is not None else "" for cell in data[0]]
-                    rows = [
-                        [str(cell) if cell is not None else "" for cell in row]
-                        for row in data[1:]
-                    ]
-
-            elif filename.endswith(".pdf"):
-                preview_type = "pdf"
-
-            elif filename.endswith(".docx"):
-                in_memory_file = io.BytesIO(file.file_blob)
-                doc = DocxDocument(in_memory_file)
-
-                text_content = "\n".join([p.text for p in doc.paragraphs if p.text.strip()])
-
-                for rel in doc.part.rels.values():
-                    if "image" in rel.reltype:
-                        image_stream = rel.target_part.blob
-                        b64 = base64.b64encode(image_stream).decode('utf-8')
-                        mime = rel.target_part.content_type
-                        images_data.append(f"data:{mime};base64,{b64}")
-
-                preview_type = "docx"
-
-            elif filename.endswith((".jpg", ".jpeg", ".png", ".gif", ".bmp", ".webp")):
-                preview_type = "image"
-
-        except Exception as e:
-            return HttpResponse(f"Error while reading file: {e}")
-
-    return render(request, "preview.html", {
-        "folders": folders,
-        "file": file,
-        "headers": headers,
-        "rows": rows,
-        "preview_type": preview_type,
-        "text_content": text_content,
-        "images_data": images_data,
-    })
-@login_required
-def profile_view(request):
-    user = request.user
-
-    try:
-        user_role = UserRole.objects.select_related('role').get(user=user)
-        role_name = user_role.role.role_name
-    except UserRole.DoesNotExist:
-        role_name = 'Not Assigned'
-
-    return render(request, 'profile.html', {
-        'name': user.get_full_name() or user.username,
-        'email': user.email,
-        'phone': 'Not Available',  # or customize if needed
-        'role': role_name,
-    })
+    if not file_id:
+        return redirect("history_index")
+    file = get_object_or_404(
+        Upload,
+        id=file_id,
+        folder__is_active=True,
+        document__is_deleted=False
+    )
+    return render(request, "preview.html", _file_viewer_context(file, request))

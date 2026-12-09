@@ -1,0 +1,73 @@
+{% load static %}
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Versions: {{ file.file_name }}</title>
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.10.5/font/bootstrap-icons.css" rel="stylesheet">
+  <link rel="stylesheet" href="{% static 'CSS/page_layout.css' %}">
+  <link rel="stylesheet" href="{% static 'CSS/file_viewer.css' %}">
+  <link rel="stylesheet" href="{% static 'CSS/features.css' %}">
+</head>
+<body>
+  {% include "partials/_top_bar.html" %}
+  <div class="breadcrumbs">
+    <a href="{% url 'role_redirect' %}">Dashboard</a> >
+    <a href="{% url 'history_index' %}">History Files</a> >
+    <a href="{% url 'history_view_file' file.id %}">{{ file.file_name }}</a> >
+    <span>Version History</span>
+  </div>
+
+  <div class="content-section">
+    {% include "partials/_messages.html" %}
+    <div class="page-head">
+      <div>
+        <h2><i class="bi bi-clock-history"></i> Version History</h2>
+        <p>{{ file.file_name }} · {{ file.document.title }} · uploaded by {{ file.uploaded_by.get_full_name|default:file.uploaded_by.username }}</p>
+        <p class="muted">Only the previous version is kept. Restoring it swaps it with the current file, so you can undo and redo one change.</p>
+      </div>
+      <div class="fv-actions">
+        <a class="fv-btn secondary" href="{% url 'history_view_file' file.id %}"><i class="bi bi-eye"></i> View current</a>
+        <a class="fv-btn secondary" href="{% url 'history_download_file' file.id %}"><i class="bi bi-download"></i> Download current</a>
+      </div>
+    </div>
+
+    <div class="table-wrap">
+      <table class="data">
+        <thead><tr><th>Version</th><th>Saved</th><th>By</th><th>Size</th><th>Note</th><th></th></tr></thead>
+        <tbody>
+          <tr>
+            <td><span class="badge done">Current</span></td>
+            <td>{{ file.upload_time|date:"d M Y, H:i" }}</td>
+            <td>{{ file.uploaded_by.get_full_name|default:file.uploaded_by.username }}</td>
+            <td>{{ file.file_size|filesizeformat }}</td>
+            <td class="muted">The file as it is now</td>
+            <td></td>
+          </tr>
+          {% for v in versions %}
+          <tr>
+            <td>Previous version</td>
+            <td>{{ v.created_at|date:"d M Y, H:i" }}</td>
+            <td>{{ v.created_by.get_full_name|default:v.created_by.username|default:"—" }}</td>
+            <td>{{ v.file_size|filesizeformat }}</td>
+            <td class="muted">{{ v.note|default:"—" }}</td>
+            <td class="actions">
+              <a href="{% url 'version_download' v.id %}">Download</a>
+              {% if can_manage %}
+              <form method="post" action="{% url 'version_restore' v.id %}" style="display:inline"
+                    onsubmit="return confirm('Restore the previous version? The current content will become the previous version, so you can switch back.');">
+                {% csrf_token %}<button type="submit" class="link-btn">Restore</button>
+              </form>
+              {% endif %}
+            </td>
+          </tr>
+          {% empty %}
+          <tr><td colspan="6" class="muted">No previous version yet. One is saved automatically the next time the file is edited.</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+</body>
+</html>

@@ -26,6 +26,18 @@
           <i class="bi bi-person"></i> Profile
         </a>
       </li>
+      <li>
+        <a href="{% url 'profile_edit' %}" style="text-decoration: none; color: inherit;">
+          <i class="bi bi-pencil-square"></i> Edit Profile
+        </a>
+      </li>
+      {% if has_multiple_roles %}
+      <li>
+        <a href="{% url 'select_role' %}" style="text-decoration: none; color: inherit;">
+          <i class="bi bi-arrow-left-right"></i> Switch Role
+        </a>
+      </li>
+      {% endif %}
     </ul>
   </div>
 
@@ -33,9 +45,15 @@
     <div class="top-bar">
       <div class="left-side">
         <div class="menu-icon" onclick="toggleSidebar()">☰</div>
+        <form class="search-box" method="get" action="{% url 'search' %}">
+          <input type="search" name="q" placeholder="Search files, teachers, documents…" aria-label="Search">
+        </form>
       </div>
       <div class="right-side">
-        <div class="welcome-text">Hello, Faculty</div>
+        <a class="user-chip" href="{% url 'profile' %}" title="My profile">
+          {% if my_photo_version %}<img src="{% url 'profile_photo' request.user.id %}?v={{ my_photo_version }}" alt="">{% else %}<span class="avatar-sm">{{ initials }}</span>{% endif %}
+          <span class="welcome-text">Hello, {{ display_name }}</span>
+        </a>
                 <form method="POST" action="{% url 'logout' %}">
           {% csrf_token %}
           <button type="submit" class="logout-btn">Logout</button>
@@ -47,6 +65,10 @@
 
     <h2>Dashboard</h2>
     <div class="card-container">
+      <div class="card">
+        <h3><i class="bi bi-list-check"></i> My Submissions</h3>
+        <a href="{% url 'my_submissions' %}"><button>View</button></a>
+      </div>
       <div class="card">
         <h3><i class="bi bi-folder2-open"></i> Folders</h3>
         <a href="{% url 'folder_list' %}"><button>View</button></a>
@@ -64,20 +86,6 @@
     </div>
   </div>
 
-<script>
-document.addEventListener("DOMContentLoaded", function () {
-  const searchInput = document.querySelector(".search-box input");
-  const cards = document.querySelectorAll(".card-container .card");
-
-  searchInput.addEventListener("keyup", function () {
-    const searchValue = this.value.toLowerCase();
-    cards.forEach(card => {
-      const text = card.textContent.toLowerCase();
-      card.style.display = text.includes(searchValue) ? "" : "none";
-    });
-  });
-});
-</script>
 
 </body>
 </html>

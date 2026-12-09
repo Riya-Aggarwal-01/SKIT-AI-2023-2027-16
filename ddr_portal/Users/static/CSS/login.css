@@ -68,3 +68,15 @@ p {
     margin-top: 15px;
     font-size: 14px;
 }
+.alert {
+    padding: 10px;
+    margin-bottom: 15px;
+    border-radius: 5px;
+    font-size: 14px;
+    text-align: left;
+}
+
+.alert-error {
+    background: #f8d7da;
+    color: #842029;
+}

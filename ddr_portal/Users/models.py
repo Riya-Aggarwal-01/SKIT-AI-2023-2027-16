@@ -107,6 +107,7 @@ class ActivityLog(models.Model):
         ("EDIT", "Edited"),
         ("DELETE", "Deleted"),
         ("RESTORE", "Restored"),
+        ("REVERT", "Restored old version"),
     ]
 
     user = models.ForeignKey(User, on_delete=models.CASCADE)
@@ -126,3 +127,98 @@ class ActivityLog(models.Model):
     def __str__(self):
         file_name = self.upload.file_name if self.upload else "[Deleted File]"
         return f"{self.user.username} {self.get_action_display()} {file_name} on {self.timestamp.strftime('%Y-%m-%d %H:%M:%S')}"
+
+
+# ---------------------------------------------------------------------------
+# Submission tracking, reminders and version history (new, Django-managed tables)
+# ---------------------------------------------------------------------------
+
+class DocumentDeadline(models.Model):
+    """Due date for a document that assigned teachers must upload."""
+    document = models.OneToOneField(
+        Document, on_delete=models.DO_NOTHING, db_constraint=False, related_name="deadline"
+    )
+    due_date = models.DateField()
+    instructions = models.TextField(blank=True, default="")
+    created_by = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, blank=True,
+                                   related_name="deadlines_created")
+    created_at = models.DateTimeField(default=timezone.now)
+    updated_at = models.DateTimeField(default=timezone.now)
+
+    class Meta:
+        db_table = "Users_documentdeadline"
+
+    def __str__(self):
+        return f"{self.document_id} due {self.due_date}"
+
+
+class ReminderLog(models.Model):
+    """One row per reminder email sent, so the daily job never sends duplicates."""
+    KIND_CHOICES = [
+        ("BEFORE", "Before due date"),
+        ("DUE", "On due date"),
+        ("OVERDUE", "Overdue"),
+        ("MANUAL", "Sent manually"),
+    ]
+    deadline = models.ForeignKey(DocumentDeadline, on_delete=models.CASCADE, related_name="reminders")
+    user = models.ForeignKey(User, on_delete=models.CASCADE, related_name="reminders_received")
+    kind = models.CharField(max_length=10, choices=KIND_CHOICES)
+    sent_on = models.DateField()
+    sent_at = models.DateTimeField(default=timezone.now)
+    sent_by = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, blank=True,
+                                related_name="reminders_sent")
+
+    class Meta:
+        db_table = "Users_reminderlog"
+        indexes = [models.Index(fields=["deadline", "user", "sent_on"])]
+
+
+class FileVersion(models.Model):
+    """A previous copy of an uploaded file, saved before every edit or restore."""
+    upload = models.ForeignKey(
+        Upload, on_delete=models.DO_NOTHING, db_constraint=False, related_name="versions"
+    )
+    version_number = models.PositiveIntegerField()
+    file_name = models.CharField(max_length=255)
+    file_blob = models.BinaryField()
+    file_size = models.BigIntegerField(null=True, blank=True)
+    sha256_hash = models.CharField(max_length=64, null=True, blank=True)
+    note = models.CharField(max_length=255, blank=True, default="")
+    created_by = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, blank=True)
+    created_at = models.DateTimeField(default=timezone.now)
+
+    class Meta:
+        db_table = "Users_fileversion"
+        ordering = ["-version_number"]
+        unique_together = ("upload", "version_number")
+
+    def __str__(self):
+        return f"{self.file_name} v{self.version_number}"
+
+
+class UserProfile(models.Model):
+    """Basic details a user fills in on their profile page (photo stored in the database)."""
+    user = models.OneToOneField(User, on_delete=models.CASCADE, related_name="profile")
+    phone = models.CharField(max_length=20, blank=True, default="")
+    employee_id = models.CharField(max_length=50, blank=True, default="")
+    department = models.CharField(max_length=150, blank=True, default="")
+    designation = models.CharField(max_length=150, blank=True, default="")
+    qualification = models.CharField(max_length=200, blank=True, default="")
+    specialization = models.CharField(max_length=200, blank=True, default="")
+    date_of_joining = models.DateField(null=True, blank=True)
+    office_address = models.CharField(max_length=255, blank=True, default="")
+    bio = models.TextField(blank=True, default="")
+    photo = models.BinaryField(null=True, blank=True)
+    photo_content_type = models.CharField(max_length=50, blank=True, default="")
+    updated_at = models.DateTimeField(default=timezone.now)
+
+    class Meta:
+        db_table = "Users_userprofile"
+
+    @property
+    def has_photo(self):
+        return bool(self.photo_content_type)
+
+    def __str__(self):
+        return f"Profile of {self.user.username}"
+
